@@ -4,11 +4,12 @@
 
 **Stack:** Cyber Security - Pentesting
 
-**Status:** v0.2.0 development checkpoint (2019-11-08)
+**Status:** v0.3.0 development checkpoint (2019-11-14)
 
 ## Recent checkpoints
 - v0.1.0 (2019-11-05): Create OpenAPI JSON loader with validation and local reference resolution
 - v0.2.0 (2019-11-08): outline Extract secured and public operations with resolved path parameters implementation notes in DEVLOG
+- v0.3.0 (2019-11-14): clarify Extract secured and public operations with resolved path parameters implementation notes in DEVLOG
 
 ## Next milestone
 - v0.4.0: Extract secured and public operations with resolved path parameters
