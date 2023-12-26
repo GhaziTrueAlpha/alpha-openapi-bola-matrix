@@ -4,12 +4,15 @@
 
 **Stack:** Cyber Security - Pentesting
 
-**Status:** v0.3.0 development checkpoint (2019-11-14)
+**Status:** v0.6.0 development checkpoint (2023-12-26)
 
 ## Recent checkpoints
 - v0.1.0 (2019-11-05): Create OpenAPI JSON loader with validation and local reference resolution
 - v0.2.0 (2019-11-08): outline Extract secured and public operations with resolved path parameters implementation notes in DEVLOG
 - v0.3.0 (2019-11-14): clarify Extract secured and public operations with resolved path parameters implementation notes in DEVLOG
+- v0.4.0 (2022-07-19): Extract secured and public operations with resolved path parameters
+- v0.5.0 (2023-12-24): Add role ownership config with header and resource validation
+- v0.6.0 (2023-12-26): tighten Add JSON and text response similarity with generic error page detection implementation notes in DEVLOG
 
 ## Next milestone
-- v0.4.0: Extract secured and public operations with resolved path parameters
+- v0.7.0: Add JSON and text response similarity with generic error page detection

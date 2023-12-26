@@ -6,3 +6,6 @@
 ## v0.3.0 — 2019-11-14
 - clarify Extract secured and public operations with resolved path parameters implementation notes in DEVLOG
 
+## v0.6.0 — 2023-12-26
+- tighten Add JSON and text response similarity with generic error page detection implementation notes in DEVLOG
+
