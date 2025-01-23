@@ -1,7 +1,9 @@
-"""Deterministic probe planning for BOLA Matrix."""
+"""Deterministic probe planning, HTTP execution and BOLA classification."""
 from __future__ import annotations
 
 import re
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -39,6 +41,21 @@ class Probe:
             "value": self.value,
             "kind": self.kind,
         }
+
+
+@dataclass(frozen=True)
+class ResponseRecord:
+    status: int | None
+    content_type: str
+    body: str
+    length: int
+    truncated: bool = False
+    error: str | None = None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def substitute_path(template, values):
@@ -107,3 +124,38 @@ def plan_to_dict(plan, include_writes=False, spec_label=None):
     if spec_label is not None:
         payload["spec"] = str(spec_label)
     return payload
+
+
+def http_request(base_url, method, path, headers, timeout, max_body=65536):
+    """Execute one request without following redirects and truncate the body safely."""
+    url = base_url.rstrip("/") + path
+    request_headers = {"Accept": "application/json", "User-Agent": "BOLA-Matrix/1.0"}
+    request_headers.update(headers or {})
+    data = None
+    upper = method.upper()
+    if upper in ("POST", "PUT", "PATCH"):
+        data = b"{}"
+        request_headers.setdefault("Content-Type", "application/json")
+    request = urllib.request.Request(url, data=data, headers=request_headers, method=upper)
+    opener = urllib.request.build_opener(_NoRedirect)
+    status = None
+    content_type = ""
+    raw = b""
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            status = response.status
+            content_type = response.headers.get("Content-Type", "")
+            raw = response.read(max_body + 1)
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        content_type = exc.headers.get("Content-Type", "") if exc.headers else ""
+        try:
+            raw = exc.read(max_body + 1) if exc.fp is not None else b""
+        except OSError:
+            raw = b""
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        reason = getattr(exc, "reason", exc)
+        return ResponseRecord(None, "", "", 0, False, str(reason))
+    truncated = len(raw) > max_body
+    body = raw[:max_body].decode("utf-8", errors="replace")
+    return ResponseRecord(status, content_type, body, len(raw), truncated, None)
