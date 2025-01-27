@@ -9,3 +9,6 @@
 ## v0.6.0 — 2023-12-26
 - tighten Add JSON and text response similarity with generic error page detection implementation notes in DEVLOG
 
+## v0.10.0 — 2025-01-27
+- record Classify read and write probes against cached owner baselines into findings implementation notes in...
+
