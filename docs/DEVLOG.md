@@ -12,3 +12,6 @@
 ## v0.10.0 — 2025-01-27
 - record Classify read and write probes against cached owner baselines into findings implementation notes in...
 
+## v0.11.0 — 2025-02-14
+- capture Classify read and write probes against cached owner baselines into findings implementation notes...
+
