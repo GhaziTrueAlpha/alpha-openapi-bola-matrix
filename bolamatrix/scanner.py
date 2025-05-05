@@ -5,14 +5,24 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from urllib.parse import quote
 
-from .config import ConfigError, ScanConfig
+from .config import ConfigError, ScanConfig, validate_base_url
+from .similarity import is_generic_page, response_similarity
 
 SAFE_METHODS = ("get",)
 WRITE_METHODS = ("post", "put", "patch", "delete")
+SIMILARITY_THRESHOLD = 0.75
+SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 _METHOD_ORDER = {"get": 0, "post": 1, "put": 2, "patch": 3, "delete": 4}
 _PATH_PARAM = re.compile(r"\{([^{}]+)\}")
+FINDING_TITLES = {
+    "BOLA_READ": "Cross-role read exposes another role's resource",
+    "BOLA_WRITE": "Cross-role write accepted on another role's resource",
+    "AUTH_BYPASS_READ": "Anonymous read accepted on a secured resource",
+    "AUTH_BYPASS_WRITE": "Anonymous write accepted on a secured resource",
+}
 
 
 @dataclass(frozen=True)
@@ -159,3 +169,132 @@ def http_request(base_url, method, path, headers, timeout, max_body=65536):
     truncated = len(raw) > max_body
     body = raw[:max_body].decode("utf-8", errors="replace")
     return ResponseRecord(status, content_type, body, len(raw), truncated, None)
+
+
+def _is_2xx(record):
+    return record is not None and record.error is None and record.status is not None and 200 <= record.status < 300
+
+
+def classify_probe(probe, actor_response, owner_response):
+    """Return (outcome, reason, finding_type, severity, similarity)."""
+    if actor_response.error is not None or actor_response.status is None:
+        return "error", "request failed: " + (actor_response.error or "unknown error"), None, None, None
+    if not _is_2xx(actor_response):
+        return "denied", f"HTTP {actor_response.status}", None, None, None
+    generic = is_generic_page(actor_response.body, actor_response.content_type)
+    if probe.method.lower() in WRITE_METHODS:
+        if generic:
+            return "review", "2xx write response looks like a generic login/error page", None, None, None
+        if probe.actor == "anonymous":
+            return "finding", "anonymous write accepted on a secured operation", "AUTH_BYPASS_WRITE", "critical", None
+        return "finding", "cross-role write accepted on a secured operation", "BOLA_WRITE", "high", None
+    owner_ok = _is_2xx(owner_response)
+    similarity = None
+    if owner_ok:
+        similarity = response_similarity(actor_response.body, actor_response.content_type, owner_response.body, owner_response.content_type)
+        if generic:
+            return "review", "2xx read response looks like a generic login/error page", None, None, similarity
+        if similarity >= SIMILARITY_THRESHOLD:
+            if probe.actor == "anonymous":
+                return "finding", f"anonymous response matches owner baseline (similarity {similarity:.2f})", "AUTH_BYPASS_READ", "critical", similarity
+            return "finding", f"cross-role response matches owner baseline (similarity {similarity:.2f})", "BOLA_READ", "high", similarity
+        return "review", f"2xx response differs from owner baseline (similarity {similarity:.2f})", None, None, similarity
+    if generic:
+        return "review", "2xx response looks generic and owner baseline was not 2xx", None, None, None
+    if probe.actor == "anonymous":
+        return "finding", "anonymous read succeeded while owner baseline was not 2xx", "AUTH_BYPASS_READ", "critical", None
+    return "review", "owner baseline was not 2xx; manual review required", None, None, None
+
+
+def execute_scan(operations, config, base_url, include_writes=False, fetcher=None, max_body=65536):
+    """Run the probe plan, compare against owner baselines and return a report dict."""
+    base_url = validate_base_url(base_url)
+    if not isinstance(config, ScanConfig):
+        raise ConfigError("config must be a ScanConfig")
+    plan = build_plan(operations, config, include_writes=include_writes)
+    roles = {role.name: role for role in config.roles}
+
+    def fetch_for(actor, method, path):
+        headers = {} if actor == "anonymous" else roles[actor].headers_dict()
+        try:
+            if fetcher is None:
+                return http_request(base_url, method, path, headers, config.timeout, max_body)
+            return fetcher(method.upper(), path, headers, config.timeout, max_body)
+        except Exception as exc:
+            return ResponseRecord(None, "", "", 0, False, str(exc))
+
+    baseline_cache = {}
+    raw_rows = []
+    candidates = []
+    for probe in plan:
+        actor_response = fetch_for(probe.actor, probe.method, probe.path)
+        owner_response = None
+        if probe.owner is not None:
+            key = (probe.method, probe.path, probe.owner)
+            if key not in baseline_cache:
+                baseline_cache[key] = fetch_for(probe.owner, probe.method, probe.path)
+            owner_response = baseline_cache[key]
+        outcome, reason, finding_type, severity, similarity = classify_probe(probe, actor_response, owner_response)
+        row = {
+            "probe_id": probe.probe_id,
+            "method": probe.method.upper(),
+            "template": probe.template,
+            "path": probe.path,
+            "operation_id": probe.operation_id,
+            "actor": probe.actor,
+            "owner": probe.owner,
+            "param": probe.param,
+            "value": probe.value,
+            "kind": probe.kind,
+            "actor_status": actor_response.status,
+            "owner_status": None if owner_response is None else owner_response.status,
+            "similarity": None if similarity is None else round(similarity, 4),
+            "outcome": outcome,
+            "reason": reason,
+            "finding_id": None,
+        }
+        raw_rows.append(row)
+        if finding_type is not None:
+            candidates.append((SEVERITY_ORDER.get(severity, 9), probe.probe_id, probe, row, finding_type, severity))
+    candidates.sort(key=lambda item: (item[0], item[1]))
+    findings = []
+    for index, (_, _, probe, row, finding_type, severity) in enumerate(candidates, start=1):
+        finding_id = f"F-{index:03d}"
+        row["finding_id"] = finding_id
+        findings.append({
+            "id": finding_id,
+            "type": finding_type,
+            "severity": severity,
+            "title": FINDING_TITLES[finding_type],
+            "method": probe.method.upper(),
+            "template": probe.template,
+            "path": probe.path,
+            "operation_id": probe.operation_id,
+            "actor": probe.actor,
+            "owner": probe.owner,
+            "param": probe.param,
+            "value": probe.value,
+            "actor_status": row["actor_status"],
+            "owner_status": row["owner_status"],
+            "similarity": row["similarity"],
+            "detail": row["reason"],
+        })
+    summary = {
+        "operations": len(operations),
+        "planned_probes": len(plan),
+        "findings": len(findings),
+        "critical": sum(1 for finding in findings if finding["severity"] == "critical"),
+        "high": sum(1 for finding in findings if finding["severity"] == "high"),
+        "review": sum(1 for row in raw_rows if row["outcome"] == "review"),
+        "denied": sum(1 for row in raw_rows if row["outcome"] == "denied"),
+        "errors": sum(1 for row in raw_rows if row["outcome"] == "error"),
+    }
+    return {
+        "tool": "BOLA Matrix OpenAPI Auth Tester",
+        "base_url": base_url,
+        "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "mode": {"include_writes": bool(include_writes), "anonymous": config.anonymous, "roles": list(config.role_names())},
+        "summary": summary,
+        "findings": findings,
+        "probes": raw_rows,
+    }
