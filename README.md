@@ -4,15 +4,15 @@
 
 **Stack:** Cyber Security - Pentesting
 
-**Status:** v0.11.0 development checkpoint (2025-02-14)
+**Status:** v0.14.0 development checkpoint (2025-09-25)
 
 ## Recent checkpoints
-- v0.6.0 (2023-12-26): tighten Add JSON and text response similarity with generic error page detection implementation notes in DEVLOG
-- v0.7.0 (2024-04-05): Add JSON and text response similarity with generic error page detection
-- v0.8.0 (2024-07-06): Generate deterministic cross-role and anonymous probe plan from spec and config
 - v0.9.0 (2025-01-23): Add no-redirect urllib request client with bounded response capture
 - v0.10.0 (2025-01-27): record Classify read and write probes against cached owner baselines into findings implementation notes in...
 - v0.11.0 (2025-02-14): capture Classify read and write probes against cached owner baselines into findings implementation notes...
+- v0.12.0 (2025-05-05): Classify read and write probes against cached owner baselines into findings
+- v0.13.0 (2025-09-20): Render JSON, Markdown and terminal summaries for BOLA findings
+- v0.14.0 (2025-09-25): outline Add CLI commands and sample shop API and role fixtures implementation notes in DEVLOG
 
 ## Next milestone
-- v0.12.0: Classify read and write probes against cached owner baselines into findings
+- v0.15.0: Add CLI commands and sample shop API and role fixtures

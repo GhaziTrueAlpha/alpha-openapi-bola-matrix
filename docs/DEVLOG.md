@@ -15,3 +15,6 @@
 ## v0.11.0 — 2025-02-14
 - capture Classify read and write probes against cached owner baselines into findings implementation notes...
 
+## v0.14.0 — 2025-09-25
+- outline Add CLI commands and sample shop API and role fixtures implementation notes in DEVLOG
+
