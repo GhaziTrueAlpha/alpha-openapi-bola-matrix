@@ -1,0 +1,14 @@
+{
+  "roles": {
+    "alice": {
+      "headers": {"Authorization": "Bearer alice-token"},
+      "owns": {"orderId": ["1001"], "cartId": ["cart-a"]}
+    },
+    "bob": {
+      "headers": {"Authorization": "Bearer bob-token"},
+      "owns": {"orderId": ["2002"], "cartId": ["cart-b"]}
+    }
+  },
+  "anonymous": true,
+  "timeout": 3.0
+}

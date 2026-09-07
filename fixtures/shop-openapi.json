@@ -1,0 +1,53 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Corner Shop API", "version": "1.0.0"},
+  "servers": [{"url": "http://127.0.0.1:8080"}],
+  "security": [{"bearerAuth": []}],
+  "components": {
+    "securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}},
+    "parameters": {
+      "OrderId": {"name": "orderId", "in": "path", "required": true, "schema": {"type": "string"}},
+      "CartId": {"name": "cartId", "in": "path", "required": true, "schema": {"type": "string"}}
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Public health probe",
+        "security": [],
+        "responses": {"200": {"description": "ok"}}
+      }
+    },
+    "/orders/{orderId}": {
+      "parameters": [{"$ref": "#/components/parameters/OrderId"}],
+      "get": {
+        "operationId": "getOrder",
+        "summary": "Read an order",
+        "responses": {"200": {"description": "order"}}
+      },
+      "delete": {
+        "operationId": "deleteOrder",
+        "summary": "Cancel an order",
+        "responses": {"200": {"description": "deleted"}}
+      }
+    },
+    "/orders/{orderId}/items": {
+      "post": {
+        "operationId": "addOrderItem",
+        "summary": "Append an item to an order",
+        "parameters": [{"$ref": "#/components/parameters/OrderId"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+        "responses": {"200": {"description": "added"}}
+      }
+    },
+    "/carts/{cartId}": {
+      "parameters": [{"$ref": "#/components/parameters/CartId"}],
+      "get": {
+        "operationId": "getCart",
+        "summary": "Read a cart",
+        "responses": {"200": {"description": "cart"}}
+      }
+    }
+  }
+}
