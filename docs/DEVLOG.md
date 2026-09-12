@@ -18,3 +18,6 @@
 ## v0.14.0 — 2025-09-25
 - outline Add CLI commands and sample shop API and role fixtures implementation notes in DEVLOG
 
+## v0.16.0 — 2026-09-12
+- prepare Add unit tests for spec parsing, config validation, similarity and plan generation implementation...
+
