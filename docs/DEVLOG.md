@@ -21,3 +21,6 @@
 ## v0.16.0 — 2026-09-12
 - prepare Add unit tests for spec parsing, config validation, similarity and plan generation implementation...
 
+## v0.19.0 — 2026-11-27
+- refine Harden OpenAPI ref, server and parameter validation plus Markdown escaping tests implementation...
+

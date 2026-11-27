@@ -4,15 +4,15 @@
 
 **Stack:** Cyber Security - Pentesting
 
-**Status:** v0.16.0 development checkpoint (2026-09-12)
+**Status:** v0.19.0 development checkpoint (2026-11-27)
 
 ## Recent checkpoints
-- v0.11.0 (2025-02-14): capture Classify read and write probes against cached owner baselines into findings implementation notes...
-- v0.12.0 (2025-05-05): Classify read and write probes against cached owner baselines into findings
-- v0.13.0 (2025-09-20): Render JSON, Markdown and terminal summaries for BOLA findings
 - v0.14.0 (2025-09-25): outline Add CLI commands and sample shop API and role fixtures implementation notes in DEVLOG
 - v0.15.0 (2026-09-07): Add CLI commands and sample shop API and role fixtures
 - v0.16.0 (2026-09-12): prepare Add unit tests for spec parsing, config validation, similarity and plan generation implementation...
+- v0.17.0 (2026-10-22): Add unit tests for spec parsing, config validation, similarity and plan generation
+- v0.18.0 (2026-11-17): Add local API integration and CLI tests for BOLA, auth bypass and review paths
+- v0.19.0 (2026-11-27): refine Harden OpenAPI ref, server and parameter validation plus Markdown escaping tests implementation...
 
 ## Next milestone
-- v0.17.0: Add unit tests for spec parsing, config validation, similarity and plan generation
+- v1.0.0: Harden OpenAPI ref, server and parameter validation plus Markdown escaping tests
