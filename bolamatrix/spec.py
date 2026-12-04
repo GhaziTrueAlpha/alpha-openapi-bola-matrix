@@ -9,6 +9,7 @@ from pathlib import Path
 HTTP_METHODS = ("get", "post", "put", "patch", "delete")
 _METHOD_ORDER = {method: index for index, method in enumerate(HTTP_METHODS)}
 _PATH_PARAM = re.compile(r"\{([^{}]+)\}")
+_SERVER_VAR = re.compile(r"\{([^{}]+)\}")
 
 
 class SpecError(ValueError):
@@ -96,6 +97,27 @@ def validate_spec(spec):
         raise SpecError("spec.servers must be a list")
 
 
+def resolve_server_url(server):
+    """Substitute server URL variables from their declared defaults."""
+    if not isinstance(server, dict):
+        raise SpecError("server entry must be an object")
+    url = server.get("url")
+    if not isinstance(url, str) or not url.strip():
+        raise SpecError("server.url must be a non-empty string")
+    variables = server.get("variables", {}) or {}
+    if not isinstance(variables, dict):
+        raise SpecError("server.variables must be an object")
+
+    def replace(match):
+        name = match.group(1)
+        variable = variables.get(name)
+        if not isinstance(variable, dict) or "default" not in variable:
+            raise SpecError("server variable has no default: " + name)
+        return str(variable["default"])
+
+    return _SERVER_VAR.sub(replace, url.strip())
+
+
 def load_spec(source):
     """Load an OpenAPI 3 JSON document from a path or dict."""
     if isinstance(source, dict):
@@ -118,6 +140,7 @@ def list_operations(spec):
     """Return sorted HTTP operations with merged path-level parameters and auth flags."""
     validate_spec(spec)
     operations = []
+    seen_ids = set()
     for path in sorted(spec.get("paths", {})):
         item = spec["paths"][path]
         path_parameters = item.get("parameters", []) or []
@@ -137,20 +160,29 @@ def list_operations(spec):
                 if not isinstance(param, dict) or "name" not in param or "in" not in param:
                     raise SpecError("invalid parameter definition in " + method.upper() + " " + path)
                 merged[(str(param["in"]), str(param["name"]))] = param
+            declared_path = {name for (location, name) in merged if location == "path"}
             template_params = tuple(_PATH_PARAM.findall(path))
+            for name in template_params:
+                if name not in declared_path:
+                    raise SpecError("path parameter {" + name + "} is not declared for " + method.upper() + " " + path)
             security = operation.get("security", spec.get("security", []))
             if security is None:
                 security = []
             if not isinstance(security, list):
                 raise SpecError("security must be a list for " + method.upper() + " " + path)
-            secured = any(isinstance(req, dict) and len(req) > 0 for req in security)
+            if any(not isinstance(req, dict) for req in security):
+                raise SpecError("security requirements must be objects for " + method.upper() + " " + path)
+            secured = any(len(req) > 0 for req in security)
             raw_servers = operation.get("servers") or item.get("servers") or spec.get("servers") or []
             if not isinstance(raw_servers, list):
                 raise SpecError("servers must be a list for " + method.upper() + " " + path)
-            servers = tuple(str(server.get("url")) for server in raw_servers if isinstance(server, dict) and isinstance(server.get("url"), str))
+            servers = tuple(resolve_server_url(server) for server in raw_servers)
             operation_id = operation.get("operationId") or (method + "_" + re.sub(r"[^A-Za-z0-9]+", "_", path).strip("_").lower())
-            if not isinstance(operation_id, str):
-                raise SpecError("operationId must be a string for " + method.upper() + " " + path)
+            if not isinstance(operation_id, str) or not operation_id.strip():
+                raise SpecError("operationId must be a non-empty string for " + method.upper() + " " + path)
+            if operation_id in seen_ids:
+                raise SpecError("duplicate operationId: " + operation_id)
+            seen_ids.add(operation_id)
             summary = operation.get("summary") or operation.get("description") or ""
             tags = operation.get("tags", []) or []
             if not isinstance(tags, list):

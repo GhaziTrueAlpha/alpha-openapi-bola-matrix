@@ -3,10 +3,15 @@ from __future__ import annotations
 
 import json
 
+MAX_CELL = 300
+
 
 def md_escape(value):
+    """Escape Markdown table delimiters, backslashes and newlines, then bound cell length."""
     text = "" if value is None else str(value)
-    return text.replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
+    text = text.replace("\\", "\\\\").replace("|", "\\|")
+    text = text.replace("\r", " ").replace("\n", " ").replace("\t", " ").strip()
+    return text[:MAX_CELL]
 
 
 def to_json(report):
@@ -36,6 +41,18 @@ def to_markdown(report):
         f"- Base URL: {md_escape(report['base_url'])}",
         f"- Generated: {md_escape(report.get('generated_at', ''))}",
         f"- Probes: {summary['planned_probes']} | Findings: {summary['findings']} (critical {summary['critical']}, high {summary['high']}) | Review: {summary['review']} | Denied: {summary['denied']} | Errors: {summary['errors']}",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Count |",
+        "| --- | --- |",
+        f"| Planned probes | {summary['planned_probes']} |",
+        f"| Findings | {summary['findings']} |",
+        f"| Critical | {summary['critical']} |",
+        f"| High | {summary['high']} |",
+        f"| Review | {summary['review']} |",
+        f"| Denied | {summary['denied']} |",
+        f"| Errors | {summary['errors']} |",
         "",
         "## Findings",
         "",

@@ -14,10 +14,10 @@ if str(ROOT) not in sys.path:
 
 import bola_matrix as cli
 from bolamatrix.config import ConfigError, load_config, validate_base_url
-from bolamatrix.report import md_escape, to_json, to_markdown, to_text
+from bolamatrix.report import MAX_CELL, md_escape, to_json, to_markdown, to_text
 from bolamatrix.scanner import ResponseRecord, build_plan, execute_scan, http_request, plan_to_dict, substitute_path
 from bolamatrix.similarity import is_generic_page, response_similarity
-from bolamatrix.spec import SpecError, list_operations, load_spec
+from bolamatrix.spec import SpecError, list_operations, load_spec, resolve_server_url
 
 SPEC_PATH = ROOT / "fixtures" / "shop-openapi.json"
 ROLES_PATH = ROOT / "fixtures" / "roles.json"
@@ -122,6 +122,8 @@ class SpecTests(unittest.TestCase):
             list_operations({"openapi": "3.0.0", "paths": {"/x/{id}": {"get": {"parameters": [{"$ref": "#/components/parameters/Missing"}]}}}})
         with self.assertRaises(SpecError):
             list_operations({"openapi": "3.0.0", "paths": {"/x": {"get": {"security": "bearer"}}}})
+        with self.assertRaises(SpecError):
+            list_operations({"openapi": "3.0.0", "paths": {"/x": {"get": {"security": [None]}}}})
 
     def test_operation_defaults_and_optional_security(self):
         spec = {
@@ -135,6 +137,56 @@ class SpecTests(unittest.TestCase):
         self.assertTrue(list_operations(spec)[0].secured)
         generated = list_operations({"openapi": "3.0.0", "paths": {"/a-b/{id}": {"get": {"parameters": [{"name": "id", "in": "path", "required": True}]}}}})[0]
         self.assertEqual(generated.operation_id, "get_a_b_id")
+
+    def test_cyclic_refs_server_variables_and_path_inheritance(self):
+        cyclic = {
+            "openapi": "3.0.0",
+            "paths": {"/x/{id}": {"get": {"operationId": "x", "parameters": [{"$ref": "#/components/parameters/A"}]}}},
+            "components": {"parameters": {"A": {"$ref": "#/components/parameters/B"}, "B": {"$ref": "#/components/parameters/A"}}},
+        }
+        with self.assertRaises(SpecError) as ctx:
+            list_operations(cyclic)
+        self.assertIn("cyclic $ref", str(ctx.exception))
+
+        with self.assertRaises(SpecError) as ctx:
+            list_operations({"openapi": "3.0.0", "paths": {"/orders/{orderId}": {"get": {"operationId": "missingParam"}}}})
+        self.assertIn("not declared", str(ctx.exception))
+
+        with self.assertRaises(SpecError):
+            list_operations({"openapi": "3.0.0", "paths": {"/a": {"get": {"operationId": "dup"}}, "/b": {"get": {"operationId": "dup"}}}})
+
+        self.assertEqual(resolve_server_url({"url": "https://{env}.example.test:{port}/api", "variables": {"env": {"default": "staging"}, "port": {"default": "8443"}}}), "https://staging.example.test:8443/api")
+        with self.assertRaises(SpecError):
+            resolve_server_url({"url": "https://{env}.example.test", "variables": {}})
+
+        custom = {
+            "openapi": "3.0.0",
+            "servers": [{"url": "https://{region}.api.test", "variables": {"region": {"default": "us"}}}],
+            "security": [{"bearer": []}],
+            "paths": {
+                "/things/{id}/notes/{noteId}": {
+                    "parameters": [{"name": "id", "in": "path", "required": True}, {"$ref": "#/components/parameters/NoteId"}],
+                    "get": {
+                        "operationId": "getNote",
+                        "parameters": [{"name": "id", "in": "path", "required": True, "description": "override"}],
+                        "servers": [{"url": "https://override.test"}],
+                    },
+                }
+            },
+            "components": {"parameters": {"NoteId": {"name": "noteId", "in": "path", "required": True}}},
+        }
+        operation = list_operations(custom)[0]
+        self.assertEqual(operation.path_params, ("id", "noteId"))
+        self.assertEqual(operation.servers, ("https://override.test",))
+        self.assertTrue(operation.secured)
+        self.assertEqual(operation.summary, "")
+
+        base = {
+            "openapi": "3.0.0",
+            "servers": [{"url": "https://{region}.api.test", "variables": {"region": {"default": "eu"}}}],
+            "paths": {"/things/{id}": {"get": {"operationId": "thing", "parameters": [{"name": "id", "in": "path", "required": True}]}}},
+        }
+        self.assertEqual(list_operations(base)[0].servers, ("https://eu.api.test",))
 
 
 class ConfigTests(unittest.TestCase):
@@ -163,13 +215,18 @@ class ConfigTests(unittest.TestCase):
             {"roles": {"bad name": {}}},
             {"roles": {"alice": {"headers": {"Host": "evil"}}}},
             {"roles": {"alice": {"headers": {"Authorization": "a\nb"}}}},
+            {"roles": {"alice": {"headers": {"Authorization": "a", "authorization": "b"}}}},
+            {"roles": {"alice": {"headers": {"Bad Header": "x"}}}},
             {"roles": {"alice": {"owns": {"id": "1"}}}},
             {"roles": {"alice": {"owns": {"id": [True]}}}},
+            {"roles": {"alice": {"owns": {"bad name": ["1"]}}}},
             {"roles": {"alice": {}}, "anonymous": "yes"},
             {"roles": {"alice": {}}, "timeout": 0.01},
             {"roles": {"alice": {}}, "timeout": True},
             {"roles": {"alice": {}}, "base_url": "ftp://example.test"},
             {"roles": {"alice": {}}, "base_url": "https://example.test/api?x=1"},
+            {"roles": {"alice": {}}, "base_url": "https://example.test/#frag"},
+            {"roles": {"alice": {}}, "extra": True},
         ]
         for bad in bad_configs:
             with self.subTest(bad=bad):
@@ -178,6 +235,7 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             load_config(ROOT / "fixtures" / "missing-roles.json")
         self.assertEqual(validate_base_url("http://127.0.0.1:8080/"), "http://127.0.0.1:8080")
+        self.assertEqual(load_config({"roles": {"alice": {}}, "base_url": "https://api.test/v1/"}).base_url, "https://api.test/v1")
 
 
 class SimilarityTests(unittest.TestCase):
@@ -426,6 +484,7 @@ class CliTests(unittest.TestCase):
                 markdown = markdown_path.read_text(encoding="utf-8")
                 self.assertIn("# BOLA Matrix Report", markdown)
                 self.assertIn("AUTH_BYPASS_READ", markdown)
+                self.assertIn("## Summary", markdown)
                 self.assertNotIn("alice-token", markdown)
                 code, out, _ = self.run_cli([
                     "scan", "--spec", str(SPEC_PATH), "--config", str(ROLES_PATH), "--base-url", base_url,
@@ -441,6 +500,9 @@ class CliTests(unittest.TestCase):
                 code, out, err = self.run_cli(["scan", "--spec", str(SPEC_PATH), "--config", str(ROLES_PATH)])
                 self.assertEqual(code, 2)
                 self.assertIn("base URL required", err)
+                code, out, err = self.run_cli(["scan", "--spec", str(SPEC_PATH), "--config", str(ROLES_PATH), "--base-url", base_url, "--timeout", "0.01"])
+                self.assertEqual(code, 2)
+                self.assertIn("timeout", err)
                 code, out, err = self.run_cli(["list", "--spec", str(Path(tmp) / "missing.json")])
                 self.assertEqual(code, 2)
                 self.assertIn("cannot read spec", err)
@@ -449,7 +511,7 @@ class CliTests(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=3)
 
-    def test_report_renderers(self):
+    def test_report_renderers_and_markdown_escaping(self):
         with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), ShopHandler) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -464,10 +526,18 @@ class CliTests(unittest.TestCase):
         self.assertIn("[CRITICAL] F-001 AUTH_BYPASS_READ", text)
         markdown = to_markdown(report)
         self.assertIn("## Findings", markdown)
+        self.assertIn("## Summary", markdown)
         self.assertIn("## Probe Matrix", markdown)
         self.assertIn("| F-001 | critical | AUTH_BYPASS_READ |", markdown)
         self.assertEqual(json.loads(to_json(report))["summary"]["findings"], 4)
         self.assertEqual(md_escape("a|b\nc"), "a\\|b c")
+        self.assertEqual(md_escape("back\\slash"), "back\\\\slash")
+        self.assertEqual(len(md_escape("x" * 500)), MAX_CELL)
+        report["findings"][0]["path"] = "orders|all\nnext"
+        report["probes"][0]["reason"] = "bad|reason\nsecond line"
+        escaped = to_markdown(report)
+        self.assertIn("orders\\|all next", escaped)
+        self.assertIn("bad\\|reason second line", escaped)
 
 
 if __name__ == "__main__":
